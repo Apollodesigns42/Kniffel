@@ -21,6 +21,12 @@
       <h2>Neues Spiel</h2>
       <p class="muted">1 bis 6 Spieler – reihum an einem Gerät. Bots gibt es in drei Stärken.</p>
       <ol id="player-list" class="player-list"></ol>
+      <label class="setting" for="bot-speed">Tempo der Bots
+        <select id="bot-speed">
+          <option value="normal">Normal</option>
+          <option value="fast">Schnell</option>
+        </select>
+      </label>
       <div class="row">
         <button id="btn-add-player" class="ghost">+ Spieler</button>
         <button id="btn-add-bot" class="ghost">+ Bot</button>
@@ -43,6 +49,7 @@
         <li>Dreier-/Viererpasch und Chance zählen die Summe aller Augen.</li>
         <li>Full House 25, Kleine Straße (4 in Folge) 30, Große Straße (5 in Folge) 40, Kniffel (5 gleiche) 50.</li>
         <li>Nach 13 Runden gewinnt, wer die meisten Punkte hat.</li>
+        <li><b>Tipp</b> zeigt dir, was der starke Bot jetzt tun würde. Mit <b>Rückgängig</b> nimmst du deinen letzten Eintrag zurück, solange du danach noch nicht wieder gewürfelt hast.</li>
       </ul>
       <p class="muted">Tastatur: Leertaste = würfeln, 1–5 = Würfel halten.</p>
     </details>
@@ -58,6 +65,10 @@
       <div id="dice" class="dice" aria-label="Würfel"></div>
       <button id="btn-roll" class="primary roll">Würfeln</button>
       <p id="hint" class="hint muted"></p>
+      <div class="actions">
+        <button id="btn-tip" class="ghost small">💡 Tipp</button>
+        <button id="btn-undo" class="ghost small" hidden>↩ Rückgängig</button>
+      </div>
     </section>
 
     <section class="card sheet-wrap">
@@ -75,7 +86,12 @@
         <button id="btn-new" class="ghost">Neue Spieler</button>
       </div>
     </section>
+    <section class="card sheet-wrap">
+      <table id="final-sheet" class="sheet"></table>
+    </section>
   </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="scoring.js"></script>
   <script src="bot.js"></script>

@@ -198,6 +198,36 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 .roll { font-size: 1.15rem; padding: 12px 32px; min-width: 200px; margin-top: 8px; }
 .hint { min-height: 1.4em; margin: 10px 0 0; }
+.actions { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.small { padding: 6px 14px; font-size: .9rem; }
+.die.tip { outline: 3px dashed var(--preview); outline-offset: 3px; }
+
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--muted); }
+.setting select {
+  font: inherit;
+  padding: 8px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 12px 20px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--card);
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  z-index: 20;
+  animation: toast-in .25s ease-out;
+}
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } }
 
 /* Spielblock */
 .sheet-wrap { overflow-x: auto; padding: 8px; }
@@ -222,6 +252,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .sheet td.open.zero { color: var(--zero); }
 .sheet td.open:hover, .sheet td.open:focus-visible { background: color-mix(in srgb, var(--preview) 18%, transparent); outline-style: solid; }
+.sheet td.open.tip { background: color-mix(in srgb, var(--preview) 25%, transparent); outline-style: solid; }
+.sheet td.missing { font-weight: 400; font-size: .8rem; color: var(--muted); }
 .sheet td.just-scored { animation: flash .8s ease-out; }
 
 @keyframes flash { from { background: var(--held); } }
@@ -229,4 +261,29 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 @media (min-width: 820px) {
   #screen-game { grid-template-columns: 1fr 1.2fr; align-items: start; }
   .play { position: sticky; top: 16px; }
+}
+
+/* Handy: Würfel bleiben beim Scrollen durch den Spielblock sichtbar. */
+@media (max-width: 819px) and (min-height: 620px) {
+  .play {
+    position: sticky;
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    z-index: 5;
+    padding: 10px 14px;
+  }
+  .dice { margin: 12px 0 20px; }
+  .roll { padding: 10px 24px; }
+  .hint { font-size: .9rem; margin-top: 8px; }
+  .actions { margin-top: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .die.rolling, .toast, .sheet td.just-scored { animation: none; }
+}
+
+/* Schmale Bildschirme: engere Spalten, damit mehr Spieler ohne Scrollen passen. */
+@media (max-width: 480px) {
+  .sheet-wrap { padding: 4px; }
+  .sheet th, .sheet td { padding: 7px 5px; }
+  .sheet thead th { font-size: .8rem; white-space: normal; }
 }

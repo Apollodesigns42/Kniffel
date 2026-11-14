@@ -1,11 +1,12 @@
 (function () {
-  const { UPPER, LOWER, score, totals } = window.Kniffel;
+  const { UPPER, LOWER, UPPER_BONUS_THRESHOLD, score, totals } = window.Kniffel;
   const { LEVELS, chooseHolds, chooseCategory } = window.KniffelBot;
   const CATEGORIES = [...UPPER, ...LOWER];
   const ROLLS_PER_TURN = 3;
   const MAX_PLAYERS = 6;
   const SAVE_KEY = 'kniffel.save';
   const HIGHSCORE_KEY = 'kniffel.highscores';
+  const SETTINGS_KEY = 'kniffel.settings';
   const PIPS = {
     1: [4],
     2: [1, 7],
@@ -15,15 +16,19 @@
     6: [1, 2, 3, 5, 6, 7],
   };
   const BOT_DELAY = { start: 700, afterRoll: 1000, afterHold: 650 };
+  const BOT_SPEED = { normal: 1, fast: 0.3 };
   const levelName = (id) => LEVELS.find((l) => l.id === id)?.name ?? '';
 
   const $ = (id) => document.getElementById(id);
   const screens = { setup: $('screen-setup'), game: $('screen-game'), end: $('screen-end') };
 
   let state = null;
-  let setupPlayers = [{ name: 'Spieler 1', bot: null }, { name: 'Bot', bot: 'medium' }];
+  let setupPlayers = [{ name: 'Spieler 1', bot: null }, { name: 'Bot 1', bot: 'medium' }];
   let lastScored = null;
   let botToken = 0; // erhöht sich, wenn ein laufender Bot-Zug abgebrochen werden soll
+  let undoSnapshot = null; // Spielstand vor dem letzten Eintrag eines Menschen
+  let tip = null; // { holds: [bool] } oder { category: id }
+  let toastTimer = null;
 
   // ---------- Speicher ----------
   function load(key, fallback) {
@@ -40,6 +45,8 @@
       else localStorage.setItem(key, JSON.stringify(value));
     } catch { /* Speicher nicht verfügbar – Spiel läuft trotzdem */ }
   }
+
+  const settings = { botSpeed: 'normal', ...load(SETTINGS_KEY, {}) };
 
   // ---------- Bildschirme ----------
   function show(name) {
@@ -69,9 +76,10 @@
         + LEVELS.map((l) => `<option value="${l.id}">Bot ${l.name}</option>`).join('');
       type.value = player.bot ?? '';
       type.addEventListener('change', () => {
-        const wasDefault = !player.name.trim() || /^(Spieler \d+|Bot)$/.test(player.name.trim());
+        const wasDefault = !player.name.trim() || /^(Spieler \d+|Bot( \d+)?)$/.test(player.name.trim());
+        const wasBot = !!player.bot;
         player.bot = type.value || null;
-        if (wasDefault) player.name = player.bot ? 'Bot' : `Spieler ${i + 1}`;
+        if (wasDefault && wasBot !== !!player.bot) player.name = defaultName(player.bot, i);
         renderSetup();
       });
       li.appendChild(type);
@@ -93,6 +101,14 @@
     $('btn-add-bot').disabled = setupPlayers.length >= MAX_PLAYERS;
     $('btn-resume').hidden = !load(SAVE_KEY, null);
     renderHighscores();
+  }
+
+  function defaultName(bot, index) {
+    if (!bot) return `Spieler ${index + 1}`;
+    const taken = new Set(setupPlayers.map((p) => p.name.trim()));
+    let n = 1;
+    while (taken.has(`Bot ${n}`)) n++;
+    return `Bot ${n}`;
   }
 
   function renderHighscores() {
@@ -127,6 +143,8 @@
       held: [false, false, false, false, false],
     };
     lastScored = null;
+    undoSnapshot = null;
+    tip = null;
     persist();
     show('game');
     renderGame();
@@ -141,6 +159,8 @@
 
   function roll(byBot = false) {
     if (!state || state.rollsLeft === 0 || (currentBot() && !byBot)) return;
+    if (!byBot) undoSnapshot = null;
+    tip = null;
     const rolling = [];
     state.dice = state.dice.map((d, i) => {
       if (hasRolled() && state.held[i]) return d;
@@ -155,6 +175,7 @@
   function toggleHold(i) {
     if (!hasRolled() || state.rollsLeft === 0 || currentBot()) return;
     state.held[i] = !state.held[i];
+    tip = null;
     persist();
     renderDice();
   }
@@ -162,10 +183,17 @@
   function scoreCategory(id, byBot = false) {
     const player = state.players[state.current];
     if (!hasRolled() || player.sheet[id] !== undefined || (player.bot && !byBot)) return;
+    if (!byBot) undoSnapshot = JSON.stringify(state);
+    tip = null;
+    const bonusBefore = totals(player.sheet).bonus;
     player.sheet[id] = score(id, state.dice);
     lastScored = { player: state.current, id };
 
+    if (id === 'kniffel' && player.sheet[id] > 0) showToast(`🎉 Kniffel für ${player.name}!`);
+    else if (!bonusBefore && totals(player.sheet).bonus) showToast(`⭐ ${player.name} holt den Bonus: +35`);
+
     if (isGameOver()) {
+      undoSnapshot = null;
       finishGame();
       return;
     }
@@ -177,8 +205,46 @@
     startTurn();
   }
 
+  // Nimmt den letzten Eintrag eines Menschen zurück (samt allem, was Bots danach gespielt haben).
+  function undo() {
+    if (!undoSnapshot) return;
+    stopBot();
+    state = JSON.parse(undoSnapshot);
+    undoSnapshot = null;
+    lastScored = null;
+    persist();
+    renderGame();
+  }
+
+  // Zeigt, was der starke Bot an dieser Stelle tun würde.
+  function showTip() {
+    if (!state || currentBot() || !hasRolled()) return;
+    const sheet = state.players[state.current].sheet;
+    const holds = chooseHolds(state.dice, sheet, state.rollsLeft, 'hard');
+    tip = holds ? { holds } : { category: chooseCategory(state.dice, sheet, 'hard') };
+    renderGame();
+  }
+
+  function tipText() {
+    if (tip.category) {
+      const cat = CATEGORIES.find((c) => c.id === tip.category);
+      const points = score(cat.id, state.dice);
+      return points ? `💡 ${cat.name} eintragen (${points} Punkte)` : `💡 ${cat.name} streichen`;
+    }
+    const kept = state.dice.filter((_, i) => tip.holds[i]);
+    return kept.length ? `💡 ${kept.join(', ')} halten und weiterwürfeln` : '💡 Alle Würfel neu würfeln';
+  }
+
+  function showToast(text) {
+    const toast = $('toast');
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
+  }
+
   // ---------- Bots ----------
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms * (BOT_SPEED[settings.botSpeed] ?? 1)));
 
   function startTurn() {
     if (currentBot()) playBotTurn(++botToken);
@@ -246,6 +312,7 @@
       li.textContent = `${r.name}: ${r.score} Punkte`;
       list.appendChild(li);
     }
+    renderSheet($('final-sheet'), true);
     show('end');
   }
 
@@ -272,8 +339,13 @@
         ? 'Keine Würfe mehr'
         : `Würfeln (${state.rollsLeft} übrig)`;
 
+    $('btn-tip').disabled = !!player.bot || !hasRolled();
+    $('btn-undo').hidden = !undoSnapshot;
+
     $('hint').textContent = player.bot
       ? `🤖 ${player.name} überlegt …`
+      : tip
+        ? tipText()
       : !hasRolled()
       ? 'Würfle, um deinen Zug zu beginnen.'
       : state.rollsLeft === 0
@@ -292,6 +364,7 @@
       die.className = 'die';
       if (!hasRolled()) die.classList.add('blank');
       if (hasRolled() && state.held[i]) die.classList.add('held');
+      if (tip?.holds?.[i]) die.classList.add('tip');
       if (rolling.includes(i)) die.classList.add('rolling');
       die.disabled = !hasRolled() || state.rollsLeft === 0 || !!currentBot();
       die.setAttribute('aria-label', hasRolled()
@@ -309,19 +382,20 @@
     });
   }
 
-  function renderSheet() {
-    const table = $('sheet');
+  // final = true: fertiger Spielblock auf dem Ergebnis-Bildschirm, ohne aktive Spalte und Vorschau.
+  function renderSheet(table = $('sheet'), final = false) {
     const players = state.players;
+    const current = final ? -1 : state.current;
     const rows = [];
 
     const head = players.map((p, i) =>
-      `<th class="${i === state.current ? 'active' : ''}">${p.bot ? '🤖 ' : ''}${escapeHtml(p.name)}${p.bot ? `<small>${levelName(p.bot)}</small>` : ''}</th>`).join('');
+      `<th class="${i === current ? 'active' : ''}">${p.bot ? '🤖 ' : ''}${escapeHtml(p.name)}${p.bot ? `<small>${levelName(p.bot)}</small>` : ''}</th>`).join('');
     rows.push(`<thead><tr><th></th>${head}</tr></thead><tbody>`);
 
     const catRow = (cat, hint) => {
       const cells = players.map((p, i) => {
         const value = p.sheet[cat.id];
-        const isActive = i === state.current;
+        const isActive = i === current;
         const classes = [];
         if (isActive) classes.push('active-col');
         if (lastScored && lastScored.player === i && lastScored.id === cat.id) classes.push('just-scored');
@@ -330,6 +404,7 @@
           const preview = score(cat.id, state.dice);
           classes.push('open');
           if (preview === 0) classes.push('zero');
+          if (tip?.category === cat.id) classes.push('tip');
           const label = preview === 0 ? `${cat.name} streichen` : `${preview} Punkte bei ${cat.name} eintragen`;
           return `<td class="${classes.join(' ')}" data-cat="${cat.id}" tabindex="0" role="button" aria-label="${label}">${preview === 0 ? '–' : preview}</td>`;
         }
@@ -342,16 +417,27 @@
       return `<tr class="sum ${extraClass}"><td>${label}</td>${cells}</tr>`;
     };
 
+    // Bonus-Zeile: zeigt, wie viele Punkte oben noch fehlen, solange der Bonus erreichbar ist.
+    const bonusRow = () => {
+      const cells = players.map((p) => {
+        const { upperSum, bonus } = totals(p.sheet);
+        const upperOpen = UPPER.some((u) => p.sheet[u.id] === undefined);
+        if (bonus || !upperOpen) return `<td>${bonus}</td>`;
+        return `<td class="missing">noch ${UPPER_BONUS_THRESHOLD - upperSum}</td>`;
+      }).join('');
+      return `<tr class="sum"><td>Bonus (ab ${UPPER_BONUS_THRESHOLD})</td>${cells}</tr>`;
+    };
+
     for (const cat of UPPER) rows.push(catRow(cat, `nur ${cat.face}er zählen`));
     rows.push(sumRow('Summe oben', 'upperSum'));
-    rows.push(sumRow('Bonus (ab 63)', 'bonus'));
+    rows.push(bonusRow());
     for (const cat of LOWER) rows.push(catRow(cat, cat.hint));
     rows.push(sumRow('Summe unten', 'lowerTotal'));
     rows.push(sumRow('Gesamt', 'total', 'total'));
     rows.push('</tbody>');
 
     table.innerHTML = rows.join('');
-    lastScored = null; // nur beim ersten Zeichnen nach dem Eintragen aufleuchten
+    if (!final) lastScored = null; // nur beim ersten Zeichnen nach dem Eintragen aufleuchten
   }
 
   function escapeHtml(s) {
@@ -361,13 +447,15 @@
   // ---------- Ereignisse ----------
   function addPlayer(bot) {
     if (setupPlayers.length >= MAX_PLAYERS) return;
-    setupPlayers.push({ name: bot ? 'Bot' : `Spieler ${setupPlayers.length + 1}`, bot });
+    setupPlayers.push({ name: defaultName(bot, setupPlayers.length), bot });
     renderSetup();
     $('player-list').querySelector('li:last-child input').select();
   }
 
   function backToSetup() {
     stopBot();
+    undoSnapshot = null;
+    tip = null;
     setupPlayers = state.players.map((p) => ({ name: p.name, bot: p.bot ?? null }));
     show('setup');
     renderSetup();
@@ -379,11 +467,20 @@
   $('btn-resume').addEventListener('click', () => {
     state = load(SAVE_KEY, null);
     if (!state) return renderSetup();
+    undoSnapshot = null;
+    tip = null;
     show('game');
     renderGame();
     startTurn();
   });
   $('btn-roll').addEventListener('click', () => roll());
+  $('btn-tip').addEventListener('click', showTip);
+  $('btn-undo').addEventListener('click', undo);
+  $('bot-speed').value = settings.botSpeed;
+  $('bot-speed').addEventListener('change', (e) => {
+    settings.botSpeed = e.target.value;
+    save(SETTINGS_KEY, settings);
+  });
   $('btn-menu').addEventListener('click', backToSetup);
   $('btn-rematch').addEventListener('click', () => startGame(state.players));
   $('btn-new').addEventListener('click', backToSetup);

@@ -1,5 +1,5 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
-const CACHE = 'kniffel-v2';
+const CACHE = 'kniffel-v3';
 const FILES = ['./', 'index.html', 'style.css', 'scoring.js', 'bot.js', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
