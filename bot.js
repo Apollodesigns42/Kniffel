@@ -1,8 +1,9 @@
 // Kniffel-Bots in drei Stärken – im Browser (window.KniffelBot) und in Node (module.exports) nutzbar.
-//   easy:   hält die häufigste Augenzahl und nimmt das Feld mit den meisten Punkten
-//   medium: sucht den Wurf mit den meisten direkten Punkten, schaut einen Wurf voraus
-//   hard:   berücksichtigt Bonus und was ein Feld später wert wäre und berechnet den
-//           exakten Erwartungswert über alle restlichen Würfe
+// Alle Stufen tragen gleich vernünftig ein (Bonus-Chance, Wert offener Felder, verbleibende Züge);
+// sie unterscheiden sich darin, wie gut sie Würfel halten:
+//   easy:   hält einfach die häufigste Augenzahl
+//   medium: schaut einen Wurf voraus, achtet beim Halten aber nur auf die direkten Punkte
+//   hard:   berechnet den exakten Erwartungswert über alle restlichen Würfe, inkl. Bonus
 (function (root) {
   const K = typeof module !== 'undefined' && module.exports ? require('./scoring.js') : root.Kniffel;
   const { UPPER, LOWER, UPPER_BONUS_THRESHOLD, UPPER_BONUS, score } = K;
@@ -21,23 +22,58 @@
     largeStraight: 32.7, kniffel: 16.9, chance: 22.0,
   };
 
-  const openCategories = (sheet) => CATEGORIES.filter((c) => sheet[c.id] === undefined);
+  // Felder mit festem Wert, die man nur mit Glück trifft: je weniger Züge übrig sind,
+  // desto unwahrscheinlicher ist es, dass sie noch voll gefüllt werden.
+  const FIXED = { fullHouse: 25, smallStraight: 30, largeStraight: 40, kniffel: 50 };
+  const TURNS = 13;
 
-  // Grobe Bewertung (medium): nur die Punkte, Chance als Notlösung.
-  function evaluateSimple(cat, dice) {
-    return score(cat.id, dice) - (cat.id === 'chance' ? 15 : 0);
+  function typicalValue(catId, turnsLeft) {
+    const max = FIXED[catId];
+    if (!max) return TYPICAL[catId];
+    // Trefferchance pro Zug so gewählt, dass sie über 13 Züge den typischen Wert ergibt.
+    const perTurn = 1 - (1 - TYPICAL[catId] / max) ** (1 / TURNS);
+    return max * (1 - (1 - perTurn) ** turnsLeft);
   }
 
-  // Genaue Bewertung (hard): Punkte minus typischer Feldwert, plus Fortschritt Richtung Bonus.
+  const openCategories = (sheet) => CATEGORIES.filter((c) => sheet[c.id] === undefined);
+
+  // Normalverteilung (Näherung nach Abramowitz/Stegun).
+  function normalCdf(x) {
+    const t = 1 / (1 + 0.2316419 * Math.abs(x));
+    const d = 0.3989423 * Math.exp(-x * x / 2);
+    const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return x > 0 ? 1 - p : p;
+  }
+
+  // Wie wahrscheinlich ist der Bonus noch? Verglichen wird, was oben noch fehlt, mit dem,
+  // was die offenen Felder bei je drei gleichen Würfeln ("Soll") bringen würden.
+  function bonusChance(sheet) {
+    let upperSum = 0;
+    let par = 0;
+    let variance = 0;
+    for (const u of UPPER) {
+      if (sheet[u.id] !== undefined) upperSum += sheet[u.id];
+      else {
+        par += 3 * u.face;
+        variance += u.face * u.face;
+      }
+    }
+    const need = UPPER_BONUS_THRESHOLD - upperSum;
+    if (need <= 0) return 1;
+    if (variance === 0) return 0;
+    return normalCdf((par - need) / (0.6 * Math.sqrt(variance)));
+  }
+
+  // Bewertung eines Eintrags: Punkte jetzt, minus was das Feld später typischerweise gebracht hätte,
+  // plus die Veränderung der Bonus-Chance (in Punkten).
   function evaluate(cat, dice, sheet) {
     const points = score(cat.id, dice);
-    let value = points - TYPICAL[cat.id];
+    const turnsLeft = openCategories(sheet).length;
+    let value = points - typicalValue(cat.id, turnsLeft);
     if (cat.face) {
-      const upperSum = UPPER.reduce((a, u) => a + (sheet[u.id] ?? 0), 0);
-      if (upperSum < UPPER_BONUS_THRESHOLD) {
-        if (upperSum + points >= UPPER_BONUS_THRESHOLD) value += UPPER_BONUS;
-        else value += (points - 3 * cat.face) * 0.6; // über/unter Soll für den Bonus
-      }
+      const before = bonusChance(sheet);
+      const after = bonusChance({ ...sheet, [cat.id]: points });
+      value += UPPER_BONUS * (after - before);
     }
     return value;
   }
@@ -91,7 +127,10 @@
   function createSolver(sheet, level) {
     const cats = openCategories(sheet);
     const depthLimit = level === 'hard' ? 2 : 1;
-    const rate = level === 'hard' ? (c, dice) => evaluate(c, dice, sheet) : evaluateSimple;
+    // Mittel zielt beim Halten nur auf möglichst viele Punkte im nächsten Wurf.
+    const rate = level === 'hard'
+      ? (c, dice) => evaluate(c, dice, sheet)
+      : (c, dice) => score(c.id, dice) - (c.id === 'chance' ? 15 : 0);
     // values[r][i]: erwarteter Wert von Wurf i, wenn danach noch r Würfe erlaubt sind.
     const values = [ROLLS.map((dice) => Math.max(...cats.map((c) => rate(c, dice))))];
     const keepValues = [];
@@ -142,14 +181,15 @@
     });
   }
 
-  function chooseCategory(dice, sheet, level) {
+  function chooseCategory(dice, sheet) {
     const cats = openCategories(sheet);
-    const rate = level === 'easy'
-      ? (c) => score(c.id, dice) * 100 - (c.id === 'chance' ? 50 : 0) - CATEGORIES.indexOf(c)
-      : level === 'medium'
-        ? (c) => evaluateSimple(c, dice)
-        : (c) => evaluate(c, dice, sheet);
-    return cats.reduce((best, c) => (rate(c) > rate(best) ? c : best)).id;
+    let best = cats[0];
+    let bestValue = -Infinity;
+    for (const c of cats) {
+      const v = evaluate(c, dice, sheet);
+      if (v > bestValue) { best = c; bestValue = v; }
+    }
+    return best.id;
   }
 
   const api = { LEVELS, chooseHolds, chooseCategory };

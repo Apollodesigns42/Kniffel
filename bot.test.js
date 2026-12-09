@@ -33,3 +33,32 @@ test('Schwer hält den Vierling', () => {
 test('Leichter Bot hält die häufigste Augenzahl', () => {
   assert.deepEqual(chooseHolds([3, 5, 3, 1, 5], {}, 1, 'easy'), [false, true, false, false, true]);
 });
+
+test('Eine einzelne 6 oder 5 wird nicht oben eingetragen, wenn man bei den Einsern streichen kann', () => {
+  for (const level of LEVELS) {
+    const cat = chooseCategory([2, 2, 3, 4, 6], {}, level);
+    assert.ok(!['fives', 'sixes'].includes(cat), `${level} wählte ${cat}`);
+  }
+  for (const level of LEVELS) {
+    const cat = chooseCategory([1, 2, 3, 3, 6], { ones: 2, chance: 20, threeKind: 18 }, level);
+    assert.notEqual(cat, 'sixes', level);
+  }
+});
+
+test('Bonus wird nicht verschenkt: lieber Kniffel streichen als zu wenige Fünfer eintragen', () => {
+  // Oben fehlen genau 15 Punkte (drei Fünfer), unten sind noch Kniffel und Full House offen.
+  const sheet = {
+    ones: 3, twos: 6, threes: 9, fours: 12, sixes: 18,
+    threeKind: 20, fourKind: 15, smallStraight: 30, largeStraight: 40, chance: 22,
+  };
+  for (const level of LEVELS) {
+    assert.equal(chooseCategory([5, 5, 1, 2, 3], sheet, level), 'kniffel', level);
+  }
+});
+
+test('Mit drei Fünfern wird der Bonus gesichert', () => {
+  const sheet = { ones: 3, twos: 6, threes: 9, fours: 12, sixes: 18 };
+  for (const level of LEVELS) {
+    assert.equal(chooseCategory([5, 5, 5, 2, 3], sheet, level), 'fives', level);
+  }
+});
