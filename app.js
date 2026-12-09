@@ -1,11 +1,15 @@
 (function () {
-  const { UPPER, LOWER, UPPER_BONUS_THRESHOLD, score, totals } = window.Kniffel;
-  const { LEVELS, chooseHolds, chooseCategory } = window.KniffelBot;
-  const CATEGORIES = [...UPPER, ...LOWER];
+  // Variante: klassisch (5 Würfel) oder Maxi (6 Würfel), per window.KNIFFEL_VARIANT oder ?v=maxi.
+  const variantId = window.KNIFFEL_VARIANT || new URLSearchParams(location.search).get('v') || 'classic';
+  const RULES = window.Kniffel.variants[variantId] || window.Kniffel.variants.classic;
+  const { UPPER, LOWER, CATEGORIES, UPPER_BONUS_THRESHOLD, UPPER_BONUS, diceCount, score, totals } = RULES;
+  const { LEVELS } = window.KniffelBot;
+  const { chooseHolds, chooseCategory } = window.KniffelBot.forRules(RULES);
   const ROLLS_PER_TURN = 3;
   const MAX_PLAYERS = 6;
-  const SAVE_KEY = 'kniffel.save';
-  const HIGHSCORE_KEY = 'kniffel.highscores';
+  const STORAGE_PREFIX = RULES.id === 'classic' ? 'kniffel' : `kniffel.${RULES.id}`;
+  const SAVE_KEY = `${STORAGE_PREFIX}.save`;
+  const HIGHSCORE_KEY = `${STORAGE_PREFIX}.highscores`;
   const SETTINGS_KEY = 'kniffel.settings';
   const PIPS = {
     1: [4],
@@ -139,8 +143,8 @@
       })),
       current: 0,
       rollsLeft: ROLLS_PER_TURN,
-      dice: [1, 1, 1, 1, 1],
-      held: [false, false, false, false, false],
+      dice: Array(diceCount).fill(1),
+      held: Array(diceCount).fill(false),
     };
     lastScored = null;
     undoSnapshot = null;
@@ -190,7 +194,7 @@
     lastScored = { player: state.current, id };
 
     if (id === 'kniffel' && player.sheet[id] > 0) showToast(`🎉 Kniffel für ${player.name}!`);
-    else if (!bonusBefore && totals(player.sheet).bonus) showToast(`⭐ ${player.name} holt den Bonus: +35`);
+    else if (!bonusBefore && totals(player.sheet).bonus) showToast(`⭐ ${player.name} holt den Bonus: +${UPPER_BONUS}`);
 
     if (isGameOver()) {
       undoSnapshot = null;
@@ -502,7 +506,7 @@
     if (e.key === ' ') {
       e.preventDefault();
       roll();
-    } else if (/^[1-5]$/.test(e.key)) {
+    } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= diceCount) {
       toggleHold(Number(e.key) - 1);
     }
   });
@@ -511,6 +515,23 @@
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
+  function renderVariant() {
+    document.title = RULES.title;
+    $('app-title').textContent = `🎲 ${RULES.title}`;
+    $('dice').classList.toggle('six', diceCount === 6);
+    const rules = [
+      `Du spielst mit <b>${diceCount} Würfeln</b> und darfst pro Zug bis zu <b>3-mal</b> würfeln. Tippe Würfel an, um sie zu halten.`,
+      'Danach trägst du das Ergebnis in ein freies Feld ein – notfalls mit 0 Punkten (streichen).',
+      `<b>Bonus:</b> ${UPPER_BONUS} Punkte, wenn du oben mindestens ${UPPER_BONUS_THRESHOLD} Punkte erreichst.`,
+      ...RULES.rules,
+      `Nach ${CATEGORIES.length} Runden gewinnt, wer die meisten Punkte hat.`,
+      '<b>Tipp</b> zeigt dir, was der starke Bot jetzt tun würde. Mit <b>Rückgängig</b> nimmst du deinen letzten Eintrag zurück, solange du danach noch nicht wieder gewürfelt hast.',
+    ];
+    $('rules-list').innerHTML = rules.map((r) => `<li>${r}</li>`).join('');
+    $('keys-hint').textContent = `Tastatur: Leertaste = würfeln, 1–${diceCount} = Würfel halten.`;
+  }
+
+  renderVariant();
   renderSetup();
   show('setup');
 })();

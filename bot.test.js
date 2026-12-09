@@ -62,3 +62,22 @@ test('Mit drei Fünfern wird der Bonus gesichert', () => {
     assert.equal(chooseCategory([5, 5, 5, 2, 3], sheet, level), 'fives', level);
   }
 });
+
+test('Maxi-Kniffel-Bots: halten 6 Würfel und tragen sinnvoll ein', () => {
+  const rules = require('./scoring.js').variants.maxi;
+  const bot = require('./bot.js').forRules(rules);
+  for (const level of LEVELS) {
+    assert.equal(bot.chooseHolds([3, 3, 3, 3, 3, 3], {}, 2, level), null, level);
+    assert.equal(bot.chooseCategory([3, 3, 3, 3, 3, 3], {}, level), 'kniffel', level);
+    const held = bot.chooseHolds([6, 6, 6, 6, 6, 2], {}, 2, level);
+    assert.deepEqual(held, [true, true, true, true, true, false], level);
+  }
+  assert.equal(bot.chooseCategory([1, 2, 3, 4, 5, 6], {}), 'largeStraight');
+  // Bonus nicht verschenken: oben fehlen genau vier Fünfer.
+  const sheet = {
+    ones: 4, twos: 8, threes: 12, fours: 16, sixes: 24,
+    threeKind: 20, fourKind: 22, fiveKind: 25, fullHouse: 20, threePairs: 30,
+    tower: 35, twoTriples: 40, smallStraight: 30, largeStraight: 50, chance: 25,
+  };
+  assert.equal(bot.chooseCategory([5, 5, 5, 1, 2, 3], sheet), 'kniffel');
+});

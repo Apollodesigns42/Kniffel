@@ -168,6 +168,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   transition: transform .15s, box-shadow .15s;
 }
 .die:disabled { opacity: 1; cursor: default; }
+.dice.six { gap: clamp(4px, 1.8vw, 14px); }
+.dice.six .die { --size: clamp(40px, 11.5vw, 66px); }
 .die.blank { background: repeating-linear-gradient(45deg, #f5f5f4, #f5f5f4 6px, #e7e5e4 6px, #e7e5e4 12px); }
 .die.held {
   border-color: var(--held);

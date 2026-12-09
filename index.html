@@ -11,7 +11,7 @@
 </head>
 <body>
   <header class="topbar">
-    <h1>🎲 Kniffel</h1>
+    <h1 id="app-title">🎲 Kniffel</h1>
     <button id="btn-menu" class="ghost" hidden>Neues Spiel</button>
   </header>
 
@@ -42,16 +42,8 @@
 
     <details class="card rules">
       <summary>Spielregeln</summary>
-      <ul>
-        <li>Pro Zug darfst du bis zu <b>3-mal</b> würfeln. Tippe Würfel an, um sie zu halten.</li>
-        <li>Danach trägst du das Ergebnis in ein freies Feld ein – notfalls mit 0 Punkten (streichen).</li>
-        <li><b>Bonus:</b> 35 Punkte, wenn du oben mindestens 63 Punkte erreichst.</li>
-        <li>Dreier-/Viererpasch und Chance zählen die Summe aller Augen.</li>
-        <li>Full House 25, Kleine Straße (4 in Folge) 30, Große Straße (5 in Folge) 40, Kniffel (5 gleiche) 50.</li>
-        <li>Nach 13 Runden gewinnt, wer die meisten Punkte hat.</li>
-        <li><b>Tipp</b> zeigt dir, was der starke Bot jetzt tun würde. Mit <b>Rückgängig</b> nimmst du deinen letzten Eintrag zurück, solange du danach noch nicht wieder gewürfelt hast.</li>
-      </ul>
-      <p class="muted">Tastatur: Leertaste = würfeln, 1–5 = Würfel halten.</p>
+      <ul id="rules-list"></ul>
+      <p id="keys-hint" class="muted"></p>
     </details>
   </main>
 
